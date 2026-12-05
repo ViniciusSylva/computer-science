@@ -1,6 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../services/api';
+import { TableTabModal } from '../components/TableTabModal';
 import type { Table, TableStatus } from '../types';
+import {
+  calculateTableOrdersTotal,
+  formatCurrencyBRL,
+  TableWithOrders,
+} from '../utils/tableOrders';
 
 interface TablesPageProps {
   onEnterCustomerScreen: (tableNumber: number) => boolean;
@@ -17,8 +23,23 @@ const tableStatusLabels: Record<TableStatus, string> = {
   RESERVED: 'Reservada',
 };
 
+const tableStatusStyles: Record<TableStatus, { badge: string; border: string }> = {
+  AVAILABLE: {
+    badge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+    border: 'border-slate-800 hover:border-emerald-500/40',
+  },
+  OCCUPIED: {
+    badge: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+    border: 'border-amber-500/40',
+  },
+  RESERVED: {
+    badge: 'bg-blue-500/15 text-blue-300 border-blue-500/30',
+    border: 'border-blue-500/30',
+  },
+};
+
 export const TablesPage: React.FC<TablesPageProps> = ({ onEnterCustomerScreen }) => {
-  const [tables, setTables] = useState<Table[]>([]);
+  const [tables, setTables] = useState<TableWithOrders[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionError, setActionError] = useState('');
   const [formError, setFormError] = useState('');
@@ -27,23 +48,44 @@ export const TablesPage: React.FC<TablesPageProps> = ({ onEnterCustomerScreen })
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [tableToRemove, setTableToRemove] = useState<Table | null>(null);
   const [tableForm, setTableForm] = useState<TableForm>({ number: '', capacity: '4' });
+  const [tabModalState, setTabModalState] = useState<{
+    table: TableWithOrders;
+    initialTab: 'tab' | 'new-order';
+  } | null>(null);
 
-  useEffect(() => {
-    void loadTables();
-  }, []);
-
-  const loadTables = async () => {
+  const loadTables = useCallback(async () => {
     setActionError('');
     try {
       const data = await api.getTables();
-      setTables(data);
+      setTables(data as TableWithOrders[]);
     } catch (error) {
       console.error('Erro ao carregar mesas:', error);
       setActionError(error instanceof Error ? error.message : 'Não foi possível carregar as mesas.');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    void loadTables();
+
+    const eventSource = api.subscribeToOrderStream(() => {
+      void loadTables();
+    });
+
+    return () => {
+      eventSource.close();
+    };
+  }, [loadTables]);
+
+  const statusSummary = useMemo(
+    () => ({
+      available: tables.filter((t) => t.status === 'AVAILABLE').length,
+      occupied: tables.filter((t) => t.status === 'OCCUPIED').length,
+      reserved: tables.filter((t) => t.status === 'RESERVED').length,
+    }),
+    [tables]
+  );
 
   const openNewTableForm = () => {
     const usedNumbers = new Set(tables.map((table) => table.number));
@@ -97,7 +139,11 @@ export const TablesPage: React.FC<TablesPageProps> = ({ onEnterCustomerScreen })
     setActionError('');
     try {
       const updatedTable = await api.updateTable(table.id, { status });
-      setTables((current) => current.map((item) => item.id === table.id ? updatedTable : item));
+      setTables((current) =>
+        current.map((item) =>
+          item.id === table.id ? { ...item, ...updatedTable } : item
+        )
+      );
     } catch (error) {
       setActionError(error instanceof Error ? error.message : 'Não foi possível atualizar o status.');
     } finally {
@@ -131,14 +177,30 @@ export const TablesPage: React.FC<TablesPageProps> = ({ onEnterCustomerScreen })
           <h2 className="flex items-center gap-2 text-xl font-bold text-slate-100">
             <span>🪑</span> Mesas
           </h2>
-          <p className="mt-1 text-xs text-slate-400">Gerencie os lugares e o status de cada mesa.</p>
+          <p className="mt-1 text-xs text-slate-400">
+            Gerencie lugares, status e abra ou feche comandas diretamente de cada mesa.
+          </p>
         </div>
-        <button
-          onClick={openNewTableForm}
-          className="self-start rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-500 sm:self-auto"
-        >
-          + Cadastrar mesa
-        </button>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-300">
+            {statusSummary.available} livres
+          </span>
+          <span className="rounded-lg border border-amber-500/40 bg-amber-500/20 px-2.5 py-1 text-xs font-semibold text-amber-300">
+            {statusSummary.occupied} ocupadas
+          </span>
+          {statusSummary.reserved > 0 && (
+            <span className="rounded-lg border border-blue-500/30 bg-blue-500/15 px-2.5 py-1 text-xs font-semibold text-blue-300">
+              {statusSummary.reserved} reservadas
+            </span>
+          )}
+          <button
+            onClick={openNewTableForm}
+            className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-500 cursor-pointer"
+          >
+            + Cadastrar mesa
+          </button>
+        </div>
       </div>
 
       {actionError && (
@@ -155,58 +217,126 @@ export const TablesPage: React.FC<TablesPageProps> = ({ onEnterCustomerScreen })
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {tables.map((table) => (
-            <article key={table.id} className="space-y-4 rounded-xl border border-slate-800 bg-slate-900 p-4 shadow-md">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Mesa</p>
-                  <h3 className="my-1 text-4xl font-black text-white">{table.number}</h3>
-                  <p className="text-sm text-slate-400">{table.capacity} lugares</p>
-                </div>
-                <label className="space-y-1 text-xs font-semibold text-slate-400">
-                  Status
-                  <select
-                    value={table.status}
-                    disabled={isSaving}
-                    onChange={(event) => void handleStatusChange(table, event.target.value as TableStatus)}
-                    className="block rounded-lg border border-slate-700 bg-slate-800 px-2 py-2 text-sm text-slate-100 focus:border-blue-500 focus:outline-none"
-                  >
-                    {Object.entries(tableStatusLabels).map(([status, label]) => (
-                      <option key={status} value={status}>{label}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
+          {tables.map((table) => {
+            const activeOrders = table.orders ?? [];
+            const activeSubtotal = calculateTableOrdersTotal(activeOrders);
+            const hasOpenTab = table.status === 'OCCUPIED' || activeOrders.length > 0;
+            const style = tableStatusStyles[table.status];
 
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  onClick={() => openEditTableForm(table)}
-                  disabled={isSaving}
-                  className="rounded-lg border border-slate-700 bg-slate-800 px-2 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-50"
-                >
-                  Editar
-                </button>
-                <button
-                  onClick={() => {
-                    if (!onEnterCustomerScreen(table.number)) {
-                      setActionError('Configure uma senha para esta conta antes de abrir a tela dos clientes.');
-                    }
-                  }}
-                  className="col-span-2 rounded-lg border border-blue-700/70 bg-blue-950/60 px-2 py-2 text-xs font-semibold text-blue-200 hover:bg-blue-900/70"
-                >
-                  Deixar na tela dos clientes
-                </button>
-                <button
-                  onClick={() => setTableToRemove(table)}
-                  disabled={isSaving || table.status !== 'AVAILABLE'}
-                  className="col-span-3 rounded-lg border border-rose-900/70 bg-rose-950/40 px-2 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-900/60 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  Remover mesa
-                </button>
-              </div>
-            </article>
-          ))}
+            return (
+              <article
+                key={table.id}
+                className={`space-y-4 rounded-xl border bg-slate-900 p-4 shadow-md transition-colors ${style.border}`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                        Mesa
+                      </p>
+                      <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${style.badge}`}>
+                        {tableStatusLabels[table.status]}
+                      </span>
+                    </div>
+                    <h3 className="my-1 text-4xl font-black text-white">{table.number}</h3>
+                    <p className="text-sm text-slate-400">{table.capacity} lugares</p>
+                  </div>
+                  <label className="space-y-1 text-xs font-semibold text-slate-400">
+                    Status
+                    <select
+                      value={table.status}
+                      disabled={isSaving}
+                      onChange={(event) => void handleStatusChange(table, event.target.value as TableStatus)}
+                      className="block rounded-lg border border-slate-700 bg-slate-800 px-2 py-2 text-sm text-slate-100 focus:border-blue-500 focus:outline-none"
+                    >
+                      {Object.entries(tableStatusLabels).map(([status, label]) => (
+                        <option key={status} value={status}>{label}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                {/* Resumo da comanda ativa da mesa */}
+                <div className="rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs">
+                  {activeOrders.length > 0 ? (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-300">
+                        {activeOrders.length} {activeOrders.length === 1 ? 'pedido ativo' : 'pedidos ativos'}
+                      </span>
+                      <span className="font-mono font-bold text-emerald-400">
+                        {formatCurrencyBRL(activeSubtotal)}
+                      </span>
+                    </div>
+                  ) : table.status === 'OCCUPIED' ? (
+                    <span className="text-amber-300">Comanda aberta sem pedidos ativos</span>
+                  ) : (
+                    <span className="text-slate-500">Sem comanda ativa no momento</span>
+                  )}
+                </div>
+
+                {/* Ações diretas de Comanda (Abrir / Fechar) */}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() => setTabModalState({ table, initialTab: 'new-order' })}
+                    className="rounded-lg bg-blue-600 px-2.5 py-2 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50 cursor-pointer"
+                  >
+                    + Abrir comanda
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() => setTabModalState({ table, initialTab: 'tab' })}
+                    className={`rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer ${
+                      hasOpenTab
+                        ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                        : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {hasOpenTab ? 'Fechar comanda' : 'Ver comanda'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    onClick={() => openEditTableForm(table)}
+                    disabled={isSaving}
+                    className="rounded-lg border border-slate-700 bg-slate-800 px-2 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+                  >
+                    Editar
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (!onEnterCustomerScreen(table.number)) {
+                        setActionError('Configure uma senha para esta conta antes de abrir a tela dos clientes.');
+                      }
+                    }}
+                    className="col-span-2 rounded-lg border border-blue-700/70 bg-blue-950/60 px-2 py-2 text-xs font-semibold text-blue-200 hover:bg-blue-900/70"
+                  >
+                    Deixar na tela dos clientes
+                  </button>
+                  <button
+                    onClick={() => setTableToRemove(table)}
+                    disabled={isSaving || table.status !== 'AVAILABLE' || activeOrders.length > 0}
+                    className="col-span-3 rounded-lg border border-rose-900/70 bg-rose-950/40 px-2 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-900/60 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Remover mesa
+                  </button>
+                </div>
+              </article>
+            );
+          })}
         </div>
+      )}
+
+      {tabModalState && (
+        <TableTabModal
+          table={tabModalState.table}
+          initialTab={tabModalState.initialTab}
+          onClose={() => setTabModalState(null)}
+          onUpdated={loadTables}
+        />
       )}
 
       {isFormOpen && (
