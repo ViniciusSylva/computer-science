@@ -1,5 +1,6 @@
 import React from 'react';
 import type { CartLine } from '../types';
+import { calculateCartLineUnitPrice, calculateCartTotal } from '../utils/cart';
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -10,6 +11,7 @@ interface CartDrawerProps {
   error: string;
   onQuantityChange: (lineId: string, quantity: number) => void;
   onRemove: (lineId: string) => void;
+  onClear?: () => void;
   onCheckout: () => void;
 }
 
@@ -22,18 +24,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   error,
   onQuantityChange,
   onRemove,
+  onClear,
   onCheckout,
 }) => {
   if (!isOpen) return null;
 
-  const total = items.reduce(
-    (sum, line) =>
-      sum +
-      (line.item.price +
-        line.selectedOptions.reduce((optionSum, option) => optionSum + option.additionalPrice, 0)) *
-        line.quantity,
-    0
-  );
+  const total = calculateCartTotal(items);
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/60" onClick={onClose}>
@@ -66,9 +62,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             </p>
           ) : (
             items.map((line) => {
-              const unitPrice =
-                line.item.price +
-                line.selectedOptions.reduce((sum, option) => sum + option.additionalPrice, 0);
+              const unitPrice = calculateCartLineUnitPrice(line);
               return (
                 <article key={line.id} className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
                   <div className="flex justify-between gap-3">
@@ -130,6 +124,16 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             <span>Total:</span>
             <span>R$ {total.toFixed(2).replace('.', ',')}</span>
           </div>
+          {onClear && items.length > 0 && (
+            <button
+              type="button"
+              onClick={onClear}
+              disabled={isSubmitting}
+              className="w-full rounded-xl border border-slate-700 bg-slate-800 py-2 text-xs font-semibold text-slate-300 transition-colors hover:bg-slate-700 disabled:opacity-50"
+            >
+              Limpar carrinho
+            </button>
+          )}
           <button
             type="button"
             onClick={onCheckout}

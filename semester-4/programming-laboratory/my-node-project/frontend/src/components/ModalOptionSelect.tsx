@@ -5,7 +5,7 @@ interface ModalOptionSelectProps {
   item: MenuItem | null;
   isOpen: boolean;
   onClose: () => void;
-  onAddToCart: (item: MenuItem, selectedOptions: OptionItem[], notes: string) => void;
+  onAddToCart: (item: MenuItem, selectedOptions: OptionItem[], notes: string, quantity: number) => void;
 }
 
 /**
@@ -21,11 +21,13 @@ export const ModalOptionSelect: React.FC<ModalOptionSelectProps> = ({
   onAddToCart,
 }) => {
   const [notes, setNotes] = useState('');
+  const [quantity, setQuantity] = useState(1);
   const [selectedOptions, setSelectedOptions] = useState<Record<number, number[]>>({});
   const [validationError, setValidationError] = useState('');
 
   useEffect(() => {
     setNotes('');
+    setQuantity(1);
     setSelectedOptions({});
     setValidationError('');
   }, [item?.id]);
@@ -39,7 +41,10 @@ export const ModalOptionSelect: React.FC<ModalOptionSelectProps> = ({
       ) ?? [],
     [item, selectedOptions]
   );
-  const total = (item?.price ?? 0) + selectedOptionItems.reduce((sum, option) => sum + option.additionalPrice, 0);
+  const unitTotal =
+    (item?.price ?? 0) +
+    selectedOptionItems.reduce((sum, option) => sum + option.additionalPrice, 0);
+  const total = unitTotal * quantity;
 
   if (!isOpen || !item) return null;
 
@@ -66,7 +71,7 @@ export const ModalOptionSelect: React.FC<ModalOptionSelectProps> = ({
       setValidationError(`Selecione pelo menos ${invalidGroup.minSelect} opção(ões) em "${invalidGroup.title}".`);
       return;
     }
-    onAddToCart(item, selectedOptionItems, notes);
+    onAddToCart(item, selectedOptionItems, notes, quantity);
     onClose();
   };
 
@@ -150,12 +155,34 @@ export const ModalOptionSelect: React.FC<ModalOptionSelectProps> = ({
           <p role="alert" className="text-sm text-rose-300">{validationError}</p>
         )}
 
-        {/* Rodapé com Botão */}
-        <div className="pt-3 border-t border-slate-800 flex items-center justify-between">
-          <span className="text-base font-bold text-slate-100">
-            R$ {total.toFixed(2).replace('.', ',')}
-          </span>
+        {/* Rodapé com Quantidade e Botão */}
+        <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-1.5 bg-slate-800 border border-slate-700 rounded-lg px-1.5 py-1">
+              <button
+                type="button"
+                aria-label="Diminuir quantidade"
+                onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                className="h-6 w-6 rounded text-slate-200 hover:bg-slate-700 cursor-pointer"
+              >
+                −
+              </button>
+              <span className="min-w-5 text-center text-xs font-bold text-slate-100">{quantity}</span>
+              <button
+                type="button"
+                aria-label="Aumentar quantidade"
+                onClick={() => setQuantity((q) => q + 1)}
+                className="h-6 w-6 rounded text-slate-200 hover:bg-slate-700 cursor-pointer"
+              >
+                +
+              </button>
+            </div>
+            <span className="text-base font-bold text-slate-100">
+              R$ {total.toFixed(2).replace('.', ',')}
+            </span>
+          </div>
           <button
+            type="button"
             onClick={handleAdd}
             className="bg-amber-500 hover:bg-amber-600 text-white font-semibold text-xs px-4 py-2 rounded-xl transition-colors cursor-pointer"
           >

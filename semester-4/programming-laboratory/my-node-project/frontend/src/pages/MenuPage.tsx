@@ -1,23 +1,26 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../services/api';
-import { CartDrawer } from '../components/CartDrawer';
 import { ModalOptionSelect } from '../components/ModalOptionSelect';
-import type { CartLine, Category, MenuItem, OptionItem, Order } from '../types';
+import { useCart } from '../context/CartContext';
+import type { Category, MenuItem, OptionItem } from '../types';
 
 interface MenuPageProps {
   tableNumber?: number;
-  onOrderCreated: (order: Order) => void;
 }
 
-export const MenuPage: React.FC<MenuPageProps> = ({ tableNumber, onOrderCreated }) => {
+export const MenuPage: React.FC<MenuPageProps> = ({ tableNumber }) => {
   const [categories, setCategories] = useState<Category[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null);
-  const [cart, setCart] = useState<CartLine[]>([]);
-  const [isCartOpen, setIsCartOpen] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [cartError, setCartError] = useState('');
+
+  const {
+    totalItemsCount,
+    totalAmount,
+    lastAddedMessage,
+    openCart,
+    addItem,
+  } = useCart();
 
   useEffect(() => {
     loadMenu();
@@ -37,73 +40,28 @@ export const MenuPage: React.FC<MenuPageProps> = ({ tableNumber, onOrderCreated 
     }
   };
 
-  const handleAddToCart = (item: MenuItem, selectedOptions: OptionItem[], notes: string) => {
-    setCart((current) => [
-      ...current,
-      {
-        id: `${Date.now()}-${Math.random()}`,
-        item,
-        quantity: 1,
-        selectedOptions,
-        notes: notes.trim(),
-      },
-    ]);
-    setCartError('');
-  };
-
-  const handleQuantityChange = (lineId: string, quantity: number) => {
-    setCart((current) =>
-      quantity < 1
-        ? current.filter((line) => line.id !== lineId)
-        : current.map((line) => (line.id === lineId ? { ...line, quantity } : line))
-    );
-  };
-
-  const handleCheckout = async () => {
-    if (tableNumber === undefined) {
-      setCartError('Não foi possível identificar a mesa deste pedido.');
-      return;
-    }
-
-    setIsSubmitting(true);
-    setCartError('');
-    try {
-      const tables = await api.getTables();
-      const table = tables.find((candidate) => candidate.number === tableNumber);
-      if (!table) throw new Error(`A Mesa ${tableNumber} não está cadastrada neste restaurante.`);
-
-      const order = await api.createOrder({
-        type: 'DINE_IN',
-        tableId: table.id,
-        items: cart.map((line) => ({
-          menuItemId: line.item.id,
-          quantity: line.quantity,
-          selectedOptionIds: line.selectedOptions.map((option) => option.id),
-          notes: line.notes,
-        })),
-      });
-
-      setCart([]);
-      setIsCartOpen(false);
-      onOrderCreated(order);
-    } catch (error) {
-      setCartError(error instanceof Error ? error.message : 'Não foi possível enviar o pedido.');
-    } finally {
-      setIsSubmitting(false);
-    }
+  const handleAddToCart = (
+    item: MenuItem,
+    selectedOptions: OptionItem[],
+    notes: string,
+    quantity: number
+  ) => {
+    addItem(item, selectedOptions, notes, quantity);
   };
 
   const currentCategoryData = categories.find((c) => c.id === selectedCategory);
 
   return (
     <div className="space-y-6">
-      {/* Header & Seletor de Mesa */}
+      {/* Header & Resumo do Carrinho Global */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900 p-4 rounded-xl border border-slate-800 shadow-md">
         <div>
           <h2 className="text-xl font-bold text-slate-100 flex items-center gap-2">
             <span>🍔</span> Cardápio Digital
           </h2>
-          <p className="text-xs text-slate-400">Adicione itens e envie seu pedido para a cozinha</p>
+          <p className="text-xs text-slate-400">
+            Personalize os itens desejados e acompanhe seu carrinho antes de enviar para a cozinha
+          </p>
         </div>
 
         {tableNumber !== undefined && (
@@ -113,17 +71,37 @@ export const MenuPage: React.FC<MenuPageProps> = ({ tableNumber, onOrderCreated 
             </span>
             <button
               type="button"
-              onClick={() => {
-                setIsCartOpen(true);
-                setCartError('');
-              }}
-              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500"
+              onClick={openCart}
+              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 transition-colors cursor-pointer"
             >
-              Pedido ({cart.reduce((sum, line) => sum + line.quantity, 0)})
+              🛒 Carrinho ({totalItemsCount})
+              {totalAmount > 0 && (
+                <span className="ml-2 text-xs text-blue-100 font-mono">
+                  • R$ {totalAmount.toFixed(2).replace('.', ',')}
+                </span>
+              )}
             </button>
           </div>
         )}
       </div>
+
+      {/* Feedback imediato ao adicionar item no carrinho global */}
+      {lastAddedMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2.5 text-xs text-emerald-200"
+        >
+          <span>✅ {lastAddedMessage}</span>
+          <button
+            type="button"
+            onClick={openCart}
+            className="rounded-lg bg-emerald-500 px-3 py-1 font-semibold text-slate-950 hover:bg-emerald-400 cursor-pointer"
+          >
+            Abrir Carrinho
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <div className="text-center py-12 text-slate-500 text-sm">Carregando itens...</div>
@@ -201,14 +179,15 @@ export const MenuPage: React.FC<MenuPageProps> = ({ tableNumber, onOrderCreated 
                     <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between">
                       <span className="text-[11px] text-slate-500">
                         {item.optionGroups && item.optionGroups.length > 0
-                          ? `${item.optionGroups.length} adicionais`
-                          : 'Prato padrão'}
+                          ? `${item.optionGroups.length} ${item.optionGroups.length === 1 ? 'grupo opcional' : 'grupos opcionais'}`
+                          : 'Com observações'}
                       </span>
                       <button
+                        type="button"
                         onClick={() => setSelectedItem(item)}
                         className="bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs px-3 py-1.5 rounded-lg transition-colors cursor-pointer shadow-xs"
                       >
-                        + Adicionar
+                        Personalizar
                       </button>
                     </div>
                   </div>
@@ -218,23 +197,13 @@ export const MenuPage: React.FC<MenuPageProps> = ({ tableNumber, onOrderCreated 
           </div>
         </>
       )}
+
       <ModalOptionSelect
         key={selectedItem?.id ?? 'no-item'}
         item={selectedItem}
         isOpen={selectedItem !== null}
         onClose={() => setSelectedItem(null)}
         onAddToCart={handleAddToCart}
-      />
-      <CartDrawer
-        isOpen={isCartOpen}
-        onClose={() => setIsCartOpen(false)}
-        tableNumber={tableNumber ?? 0}
-        items={cart}
-        isSubmitting={isSubmitting}
-        error={cartError}
-        onQuantityChange={handleQuantityChange}
-        onRemove={(lineId) => setCart((current) => current.filter((line) => line.id !== lineId))}
-        onCheckout={() => void handleCheckout()}
       />
     </div>
   );
