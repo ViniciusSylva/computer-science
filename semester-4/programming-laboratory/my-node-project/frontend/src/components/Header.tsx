@@ -1,4 +1,5 @@
 import React from 'react';
+import { useCart } from '../context/CartContext';
 import type { AuthSession } from '../types';
 
 export type ActiveTab = 'kds' | 'menu' | 'tab' | 'tables' | 'register' | 'admin-clients';
@@ -17,6 +18,8 @@ export const Header: React.FC<HeaderProps> = ({
   session,
   onLogout,
 }) => {
+  const { totalItemsCount, openCart } = useCart();
+
   return (
     <header className="bg-slate-900 border-b border-slate-800 sticky top-0 z-50 shadow-md">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
@@ -119,8 +122,22 @@ export const Header: React.FC<HeaderProps> = ({
         </nav>
         )}
 
-        {/* Encerra a sessão atual e retorna à tela inicial */}
-        <div className="flex items-center gap-3">
+        {/* Carrinho global (para cliente na mesa) e encerrar sessão */}
+        <div className="flex items-center gap-2 sm:gap-3">
+          {session?.role === 'TABLE_CUSTOMER' && (
+            <button
+              type="button"
+              onClick={openCart}
+              aria-label="Abrir carrinho"
+              className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-blue-500/50 bg-blue-600/20 text-blue-200 hover:bg-blue-600 hover:text-white transition-colors cursor-pointer"
+            >
+              <span>🛒</span>
+              <span className="hidden sm:inline">Carrinho</span>
+              <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                {totalItemsCount}
+              </span>
+            </button>
+          )}
           {session && (
             <button
               onClick={onLogout}

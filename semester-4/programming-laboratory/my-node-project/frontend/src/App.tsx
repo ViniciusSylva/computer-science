@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Header, ActiveTab } from './components/Header';
+import { CartDrawer } from './components/CartDrawer';
+import { CartProvider, useCart } from './context/CartContext';
 import { KDSPage } from './pages/KDSPage';
 import { MenuPage } from './pages/MenuPage';
 import { OrderTrackingPage } from './pages/OrderTrackingPage';
@@ -19,6 +21,45 @@ import type { AuthSession, Order } from './types';
  * 3. TABLE CUSTOMER (Cliente na Mesa): MenuPage (Cardápio) + OrderTrackingPage (Comanda)
  * 4. SEM SESSÃO: RegistrationPage (Login / Cadastro)
  */
+const GlobalCartDrawer: React.FC<{
+  tableNumber?: number;
+  onOrderCreated: (order: Order) => void;
+}> = ({ tableNumber, onOrderCreated }) => {
+  const {
+    items,
+    isCartOpen,
+    isSubmitting,
+    cartError,
+    closeCart,
+    updateQuantity,
+    removeItem,
+    clearCart,
+    checkoutOrder,
+  } = useCart();
+
+  const handleCheckout = async () => {
+    const order = await checkoutOrder(tableNumber);
+    if (order) {
+      onOrderCreated(order);
+    }
+  };
+
+  return (
+    <CartDrawer
+      isOpen={isCartOpen}
+      onClose={closeCart}
+      tableNumber={tableNumber ?? 0}
+      items={items}
+      isSubmitting={isSubmitting}
+      error={cartError}
+      onQuantityChange={updateQuantity}
+      onRemove={removeItem}
+      onClear={clearCart}
+      onCheckout={() => void handleCheckout()}
+    />
+  );
+};
+
 export const App: React.FC = () => {
   const [currentPath, setCurrentPath] = useState(window.location.pathname);
 
@@ -176,7 +217,11 @@ export const App: React.FC = () => {
     ? authStorage.getClients().find((client) => client.id === decodeURIComponent(kitchenRoute[1]))
     : undefined;
 
+  const customerTableNumber =
+    session?.role === 'TABLE_CUSTOMER' ? session.user.tableNumber : undefined;
+
   return (
+    <CartProvider tableNumber={customerTableNumber}>
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
       {/* Barra de Navegação Superior Adaptável */}
       <Header
@@ -252,10 +297,7 @@ export const App: React.FC = () => {
         {session?.role === 'TABLE_CUSTOMER' && (
           <>
             <div className={activeTab === 'menu' ? 'contents' : 'hidden'}>
-              <MenuPage
-                tableNumber={session.user.tableNumber}
-                onOrderCreated={handleOrderCreated}
-              />
+              <MenuPage tableNumber={session.user.tableNumber} />
             </div>
             <div className={activeTab === 'tab' ? 'contents' : 'hidden'}>
               <OrderTrackingPage
@@ -263,6 +305,10 @@ export const App: React.FC = () => {
                 initialOrder={currentOrder}
               />
             </div>
+            <GlobalCartDrawer
+              tableNumber={session.user.tableNumber}
+              onOrderCreated={handleOrderCreated}
+            />
           </>
         )}
       </main>
@@ -320,6 +366,7 @@ export const App: React.FC = () => {
       )}
 
     </div>
+    </CartProvider>
   );
 };
 
