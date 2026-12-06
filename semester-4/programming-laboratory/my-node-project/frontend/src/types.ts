@@ -119,6 +119,7 @@ export interface Order {
   totalAmount: number;
   items: OrderItem[];
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface OrderChatMessage {
