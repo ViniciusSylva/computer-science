@@ -1,7 +1,7 @@
-# Restaurant SaaS & Digital Menu
+# Restaurant Management & Digital Menu
 
 ## 📌 About
-A full-stack SaaS platform designed for end-to-end restaurant and kitchen operations. It integrates physical table management, categorized digital menus with customizable option groups, a finite state machine for order lifecycles, and a real-time Kitchen Display System (KDS) powered by Server-Sent Events (SSE).
+A full-stack application designed for end-to-end restaurant and kitchen operations. It integrates physical table management, categorized digital menus with customizable option groups, a finite state machine for order lifecycles, and a real-time Kitchen Display System (KDS) powered by Server-Sent Events (SSE).
 
 ## 🚀 Technologies
 - TypeScript (Strict mode) & Node.js
@@ -12,6 +12,15 @@ A full-stack SaaS platform designed for end-to-end restaurant and kitchen operat
 - Tailwind CSS
 - Server-Sent Events (SSE)
 - Jest & Supertest
+
+## 🧪 Demo Data
+
+After starting PostgreSQL and applying the migrations, populate the menu with
+`npm run backend:seed` in a disposable demo database. This seed resets existing
+restaurant data. To add sample tables and customer orders without resetting
+existing records, run `npm run backend:seed:demo` from the project root. The
+demo seed is safe to repeat and creates orders in the `RECEIVED`, `PREPARING`,
+and `READY` stages.
 
 ## 🧠 What I learned
 - Modeling relational schemas with recursive options, historical pricing snapshots, and multi-table constraints using Prisma ORM.
