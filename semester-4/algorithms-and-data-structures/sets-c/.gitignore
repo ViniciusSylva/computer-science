@@ -1,0 +1,10 @@
+# executaveis
+conjuntos
+testes
+*.exe
+*.o
+*.out
+
+# IDEs
+.vscode/
+.idea/
